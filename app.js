@@ -1,6 +1,6 @@
 // === DEINE SUPABASE DATEN EINTRAGEN ===
-const SUPABASE_URL = "https://DEIN-PROJEKT.supabase.co";
-const SUPABASE_ANON_KEY = "DEIN-ANON-PUBLIC-KEY";
+const SUPABASE_URL = "https://rsuugasuidvwfkmqmtni.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJzdXVnYXN1aWR2d2ZrbXFtdG5pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NzY0MzUsImV4cCI6MjExMjI1MjQzNX0.-l2Nz0SfAQvr2t_8BCBWvA4d8482DkindaJNMjhQVQo";
 // =======================================
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
