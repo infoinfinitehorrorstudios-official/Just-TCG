@@ -1,6 +1,6 @@
 // === DEINE SUPABASE DATEN EINTRAGEN ===
-const SUPABASE_URL = "https://rsuugasuidvwfkmqmtni.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJzdXVnYXN1aWR2d2ZrbXFtdG5pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NzY0MzUsImV4cCI6MjExMjI1MjQzNX0.-l2Nz0SfAQvr2t_8BCBWvA4d8482DkindaJNMjhQVQo";
+const SUPABASE_URL = "https://DEIN-PROJEKT.supabase.co";
+const SUPABASE_ANON_KEY = "DEIN-ANON-PUBLIC-KEY";
 // =======================================
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -179,7 +179,7 @@ function updateHUD() {
   document.getElementById("btn-sell-dupes").disabled = dupes === 0;
 }
 
-// --- COLLECTIBLE CARD ELEMENT (OHNE PVP STATS) ---
+// --- COLLECTIBLE CARD ELEMENT ---
 function createCardElement(card, options = {}) {
   const { mini = false, isNew = false, count = 0 } = options;
   const el = document.createElement("div");
@@ -411,15 +411,17 @@ async function init() {
   document.getElementById("btn-logout").addEventListener("click", logoutDiscord);
   document.getElementById("btn-quick-open").addEventListener("click", startPackOpening);
 
-  document.getElementById("btn-free-coins").addEventListener("click", async () => {
-    const { data, error } = await sb.rpc("claim_free_coins");
+  document.getElementById("btn-daily-coins").addEventListener("click", async () => {
+    const { data, error } = await sb.rpc("claim_daily_coins");
     if (error) {
       alert(error.message);
       return;
     }
     state.coins = data.coins;
-    playTone(660, "sine", 0.12, 0.12);
+    playTone(660, "triangle", 0.14, 0.14);
+    setTimeout(() => playTone(880, "sine", 0.2, 0.14), 90);
     updateHUD();
+    alert("Tägliche Belohnung abgeholt: +100 🪙!");
   });
 
   document.getElementById("btn-sell-dupes").addEventListener("click", async () => {
