@@ -1,20 +1,29 @@
+// === DEINE SUPABASE DATEN EINTRAGEN ===
+const SUPABASE_URL = "https://DEIN-PROJEKT.supabase.co";
+const SUPABASE_ANON_KEY = "DEIN-ANON-PUBLIC-KEY";
+// =======================================
+
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
 const PACK_COST = 10;
 const CARDS_PER_PACK = 5;
 const CARDS_PER_PAGE = 8;
-const STORAGE_KEY = "void_chrome_tcg_save_v1";
 
-let ALL_CARDS = [];
+const ALL_CARDS = window.TCG_CARDS || [];
+const CARD_MAP = Object.fromEntries(ALL_CARDS.map((c) => [c.id, c]));
+
+let isOpeningPack = false;
 let state = {
-  coins: 100,
+  coins: 0,
   packsOpened: 0,
-  collection: {} // { cardId: count }
+  collection: {}
 };
 
 let currentPackCards = [];
 let currentRevealIndex = 0;
 let binderPage = 0;
 
-// --- SOUND ENGINE (Web Audio API - keine MP3s nötig) ---
+// --- SOUND ENGINE ---
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
 function playTone(freq, type = "sine", duration = 0.15, vol = 0.12) {
@@ -37,7 +46,7 @@ function playRipSound() {
 }
 
 function playCardFlipSound(rarity) {
-  if (rarity === "Ultra EX") {
+  if (rarity === "Secret" || rarity === "Ultra Rare") {
     playTone(523.25, "triangle", 0.25, 0.18);
     setTimeout(() => playTone(659.25, "triangle", 0.25, 0.18), 90);
     setTimeout(() => playTone(783.99, "triangle", 0.35, 0.2), 180);
@@ -50,19 +59,109 @@ function playCardFlipSound(rarity) {
   }
 }
 
-// --- SAVE & LOAD ---
-function loadSave() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) state = { ...state, ...JSON.parse(raw) };
-  } catch (e) {
-    console.warn("Konnte Spielstand nicht laden:", e);
+// --- DISCORD AUTH & SERVER PROFILE ---
+function updateUserUI(user) {
+  const label = document.getElementById("user-label");
+  const avatar = document.getElementById("user-avatar");
+  const loginBtn = document.getElementById("btn-discord-login");
+  const logoutBtn = document.getElementById("btn-logout");
+
+  if (!user) {
+    label.textContent = "Gast";
+    avatar.classList.add("hidden");
+    loginBtn.classList.remove("hidden");
+    logoutBtn.classList.add("hidden");
+    return;
+  }
+
+  const meta = user.user_metadata || {};
+  const isDiscord = user.app_metadata?.provider === "discord" || Boolean(meta.provider_id);
+  const name =
+    meta.custom_claims?.global_name ||
+    meta.full_name ||
+    meta.user_name ||
+    (isDiscord ? "Discord User" : "Gast");
+
+  label.textContent = name;
+
+  if (meta.avatar_url) {
+    avatar.src = meta.avatar_url;
+    avatar.classList.remove("hidden");
+  } else {
+    avatar.classList.add("hidden");
+  }
+
+  if (isDiscord) {
+    loginBtn.classList.add("hidden");
+    logoutBtn.classList.remove("hidden");
+  } else {
+    loginBtn.classList.remove("hidden");
+    logoutBtn.classList.add("hidden");
   }
 }
 
-function saveGame() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+async function loadProfileFromServer(userId) {
+  const { data: profile, error } = await sb
+    .from("profiles")
+    .select("coins, packs_opened, collection")
+    .eq("user_id", userId)
+    .single();
+
+  if (error) {
+    console.error("Profil-Fehler:", error);
+    return;
+  }
+
+  state.coins = profile.coins;
+  state.packsOpened = profile.packs_opened;
+  state.collection = profile.collection || {};
   updateHUD();
+}
+
+async function initAuthAndProfile() {
+  let { data: { session } } = await sb.auth.getSession();
+
+  if (!session) {
+    const { data, error } = await sb.auth.signInAnonymously();
+    if (error) {
+      alert("Auth-Fehler: " + error.message);
+      return;
+    }
+    session = data.session;
+  }
+
+  updateUserUI(session.user);
+  await loadProfileFromServer(session.user.id);
+
+  sb.auth.onAuthStateChange(async (_event, newSession) => {
+    if (newSession?.user) {
+      updateUserUI(newSession.user);
+      await loadProfileFromServer(newSession.user.id);
+    } else {
+      const { data } = await sb.auth.signInAnonymously();
+      if (data?.session?.user) {
+        updateUserUI(data.session.user);
+        await loadProfileFromServer(data.session.user.id);
+      }
+    }
+  });
+}
+
+async function loginWithDiscord() {
+  const { error } = await sb.auth.signInWithOAuth({
+    provider: "discord",
+    options: { redirectTo: window.location.href }
+  });
+  if (error) alert("Discord-Login fehlgeschlagen: " + error.message);
+}
+
+async function logoutDiscord() {
+  const { error } = await sb.auth.signOut();
+  if (error) alert("Logout-Fehler: " + error.message);
+}
+
+function getDuplicateCount() {
+  return Object.values(state.collection).reduce((sum, count) => sum + Math.max(0, count - 1), 0);
 }
 
 function updateHUD() {
@@ -71,48 +170,16 @@ function updateHUD() {
   document.getElementById("collection-count").textContent = `${uniqueCount} / ${ALL_CARDS.length}`;
   document.getElementById("pack-count").textContent = state.packsOpened;
 
-  const canAfford = state.coins >= PACK_COST;
+  const canAfford = state.coins >= PACK_COST && !isOpeningPack;
   document.getElementById("btn-quick-open").disabled = !canAfford;
   document.getElementById("btn-open-another").disabled = !canAfford;
+
+  const dupes = getDuplicateCount();
+  document.getElementById("dupe-total-count").textContent = dupes;
+  document.getElementById("btn-sell-dupes").disabled = dupes === 0;
 }
 
-// --- RNG / PULL RATES ---
-function rollRarity(slotIndex) {
-  // Letzte Karte im Pack hat erhöhte Chance auf Rare/Holo/Ultra EX
-  const roll = Math.random() * 100;
-  if (slotIndex === CARDS_PER_PACK - 1) {
-    if (roll < 12) return "Ultra EX";
-    if (roll < 38) return "Holo";
-    return "Rare";
-  }
-  if (roll < 3) return "Ultra EX";
-  if (roll < 12) return "Holo";
-  if (roll < 35) return "Rare";
-  return "Common";
-}
-
-function generatePack() {
-  const pulled = [];
-  for (let i = 0; i < CARDS_PER_PACK; i++) {
-    const targetRarity = rollRarity(i);
-    const pool = ALL_CARDS.filter((c) => c.rarity === targetRarity);
-    const chosen = pool[Math.floor(Math.random() * pool.length)] || ALL_CARDS[0];
-    const isNew = !state.collection[chosen.id];
-    pulled.push({ card: chosen, isNew });
-  }
-
-  // Ins Inventar eintragen
-  pulled.forEach(({ card }) => {
-    state.collection[card.id] = (state.collection[card.id] || 0) + 1;
-  });
-
-  state.coins -= PACK_COST;
-  state.packsOpened += 1;
-  saveGame();
-  return pulled;
-}
-
-// --- CARD ELEMENT BUILDER ---
+// --- COLLECTIBLE CARD ELEMENT (OHNE PVP STATS) ---
 function createCardElement(card, options = {}) {
   const { mini = false, isNew = false, count = 0 } = options;
   const el = document.createElement("div");
@@ -123,26 +190,27 @@ function createCardElement(card, options = {}) {
     ${isNew ? '<div class="new-badge">NEW!</div>' : ""}
     <div class="card-top">
       <span>${card.name}</span>
-      <span class="card-hp">${card.hp} HP</span>
+      <span class="card-rarity-pill">${card.rarity}</span>
     </div>
     <div class="card-art-box" style="background: ${card.bg}">
-      <span>${card.art}</span>
+      <img class="card-art-img" src="${card.imageUrl}" alt="${card.name}" loading="lazy" />
+      <span class="card-fallback-emoji hidden">${card.fallbackArt || "🃏"}</span>
     </div>
-    <div class="card-info">
-      <div class="card-attack">
-        <span>⚔️ ${card.attack}</span>
-        <span>${card.damage}</span>
-      </div>
-      <div class="card-desc">${card.desc}</div>
-    </div>
+    <div class="card-lore-box">“${card.lore}”</div>
     <div class="card-footer">
-      <span>#${card.number} • ${card.type}</span>
-      <span>${card.rarity}</span>
+      <span>#${card.number} / ${String(ALL_CARDS.length).padStart(3, "0")}</span>
+      <span>Illus. ${card.artist}</span>
     </div>
     ${count > 1 ? `<div class="dupe-count">x${count}</div>` : ""}
   `;
 
-  // 3D Tilt Effekt bei Mausbewegung
+  const img = el.querySelector(".card-art-img");
+  const fallback = el.querySelector(".card-fallback-emoji");
+  img.addEventListener("error", () => {
+    img.classList.add("hidden");
+    fallback.classList.remove("hidden");
+  });
+
   el.addEventListener("mousemove", (e) => {
     const rect = el.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width - 0.5;
@@ -157,20 +225,42 @@ function createCardElement(card, options = {}) {
   return el;
 }
 
-// --- PACK OPENING FLOW ---
-function startPackOpening() {
-  if (state.coins < PACK_COST) return;
+// --- SERVER-SIDE PACK OPENING ---
+async function startPackOpening() {
+  if (state.coins < PACK_COST || isOpeningPack) return;
+  isOpeningPack = true;
+  updateHUD();
 
   const strip = document.getElementById("pack-tear-strip");
   strip.classList.add("ripped");
   playRipSound();
 
-  currentPackCards = generatePack();
+  const { data, error } = await sb.rpc("open_pack");
+
+  if (error) {
+    strip.classList.remove("ripped");
+    document.getElementById("tear-progress").style.width = "0%";
+    isOpeningPack = false;
+    updateHUD();
+    alert("Server lehnt ab: " + error.message);
+    return;
+  }
+
+  state.coins = data.coins;
+  state.packsOpened = data.packsOpened;
+  state.collection = data.collection;
+
+  currentPackCards = data.pulled.map((entry) => ({
+    card: CARD_MAP[entry.cardId],
+    isNew: entry.isNew
+  }));
   currentRevealIndex = 0;
 
   setTimeout(() => {
     strip.classList.remove("ripped");
     document.getElementById("tear-progress").style.width = "0%";
+    isOpeningPack = false;
+    updateHUD();
     showRevealCard();
   }, 380);
 }
@@ -214,7 +304,7 @@ function showSummaryScreen() {
   updateHUD();
 }
 
-// --- DRAG TO TEAR INTERACTION ---
+// --- DRAG TO TEAR ---
 function setupPackTearDrag() {
   const strip = document.getElementById("pack-tear-strip");
   const progress = document.getElementById("tear-progress");
@@ -222,7 +312,7 @@ function setupPackTearDrag() {
   let startX = 0;
 
   const onStart = (clientX) => {
-    if (state.coins < PACK_COST) return;
+    if (state.coins < PACK_COST || isOpeningPack) return;
     dragging = true;
     startX = clientX;
   };
@@ -254,7 +344,15 @@ function setupPackTearDrag() {
   window.addEventListener("touchend", onEnd);
 }
 
-// --- BINDER / ALBUM ---
+// --- BINDER & INSPECT ---
+function inspectCard(card) {
+  const overlay = document.getElementById("inspect-overlay");
+  const stage = document.getElementById("inspect-stage");
+  stage.innerHTML = "";
+  stage.appendChild(createCardElement(card));
+  overlay.classList.remove("hidden");
+}
+
 function renderBinder() {
   const grid = document.getElementById("binder-grid");
   const totalPages = Math.ceil(ALL_CARDS.length / CARDS_PER_PAGE);
@@ -269,14 +367,18 @@ function renderBinder() {
   document.getElementById("btn-prev-page").disabled = binderPage === 0;
   document.getElementById("btn-next-page").disabled = binderPage >= totalPages - 1;
 
+  updateHUD();
   grid.innerHTML = "";
+
   const start = binderPage * CARDS_PER_PAGE;
   const pageCards = ALL_CARDS.slice(start, start + CARDS_PER_PAGE);
 
   pageCards.forEach((card) => {
     const ownedCount = state.collection[card.id] || 0;
     if (ownedCount > 0) {
-      grid.appendChild(createCardElement(card, { mini: true, count: ownedCount }));
+      const cardEl = createCardElement(card, { mini: true, count: ownedCount });
+      cardEl.addEventListener("click", () => inspectCard(card));
+      grid.appendChild(cardEl);
     } else {
       const slot = document.createElement("div");
       slot.className = "empty-slot";
@@ -302,17 +404,34 @@ function flipBinderPage(dir) {
 
 // --- INIT ---
 async function init() {
-  const res = await fetch("./cards.json");
-  ALL_CARDS = await res.json();
-  loadSave();
-  updateHUD();
+  await initAuthAndProfile();
   setupPackTearDrag();
 
+  document.getElementById("btn-discord-login").addEventListener("click", loginWithDiscord);
+  document.getElementById("btn-logout").addEventListener("click", logoutDiscord);
   document.getElementById("btn-quick-open").addEventListener("click", startPackOpening);
-  document.getElementById("btn-free-coins").addEventListener("click", () => {
-    state.coins += 50;
+
+  document.getElementById("btn-free-coins").addEventListener("click", async () => {
+    const { data, error } = await sb.rpc("claim_free_coins");
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    state.coins = data.coins;
     playTone(660, "sine", 0.12, 0.12);
-    saveGame();
+    updateHUD();
+  });
+
+  document.getElementById("btn-sell-dupes").addEventListener("click", async () => {
+    const { data, error } = await sb.rpc("sell_duplicates");
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    state.coins = data.coins;
+    state.collection = data.collection;
+    playTone(740, "triangle", 0.16, 0.15);
+    renderBinder();
   });
 
   document.getElementById("btn-skip-reveal").addEventListener("click", showSummaryScreen);
@@ -333,6 +452,9 @@ async function init() {
   });
   document.getElementById("btn-prev-page").addEventListener("click", () => flipBinderPage(-1));
   document.getElementById("btn-next-page").addEventListener("click", () => flipBinderPage(1));
+  document.getElementById("btn-close-inspect").addEventListener("click", () => {
+    document.getElementById("inspect-overlay").classList.add("hidden");
+  });
 }
 
 init();
