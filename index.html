@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Void & Chrome TCG</title>
+  <title>Void &amp; Chrome • Card Collector</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -11,22 +11,28 @@
   <header class="hud">
     <div class="hud-left">
       <div class="stat-pill" title="Coins">
-        <span class="icon">🪙</span>
-        <span id="coin-count">100</span>
+        <span>🪙</span>
+        <span id="coin-count">0</span>
       </div>
-      <div class="stat-pill" title="Gesammelte Karten">
-        <span class="icon">📖</span>
+      <div class="stat-pill" title="Sammlung">
+        <span>📖</span>
         <span id="collection-count">0 / 16</span>
       </div>
       <div class="stat-pill" title="Geöffnete Packs">
-        <span class="icon">📦</span>
+        <span>📦</span>
         <span id="pack-count">0</span>
       </div>
     </div>
 
     <div class="hud-right">
-      <button id="btn-free-coins" class="btn btn-secondary">+50 🪙 Gratis</button>
-      <button id="btn-open-binder" class="btn btn-primary">📖 Binder öffnen</button>
+      <div id="user-pill" class="user-pill">
+        <img id="user-avatar" class="user-avatar hidden" alt="Avatar" />
+        <span id="user-label">Verbinde...</span>
+      </div>
+      <button id="btn-discord-login" class="btn btn-discord">Discord Login</button>
+      <button id="btn-logout" class="btn btn-secondary hidden">Logout</button>
+      <button id="btn-free-coins" class="btn btn-secondary">+50 🪙</button>
+      <button id="btn-open-binder" class="btn btn-primary">📖 Binder</button>
     </div>
   </header>
 
@@ -39,26 +45,22 @@
     </div>
 
     <section class="hub-center">
-      <h1 class="game-title">VOID &amp; CHROME <span>TCG</span></h1>
-      <p class="subtitle">Ziehe oben über das Pack zum Aufreißen (Kosten: 10 🪙)</p>
+      <h1 class="game-title">VOID &amp; CHROME <span>COLLECTOR</span></h1>
+      <p class="subtitle">Ziehe oben über das Pack zum Aufreißen (10 🪙)</p>
 
-      <!-- BOOSTER PACK -->
       <div id="pack-stage" class="pack-stage">
         <div id="booster-pack" class="booster-pack">
-          <!-- Abriss-Streifen oben -->
           <div id="pack-tear-strip" class="pack-tear-strip">
-            <div class="tear-line"></div>
             <span class="tear-text">✂ TEAR HERE →</span>
             <div id="tear-progress" class="tear-progress"></div>
           </div>
 
-          <!-- Pack Body -->
           <div class="pack-body">
             <div class="pack-foil-overlay"></div>
             <div class="pack-badge">SERIES 01</div>
-            <div class="pack-art">⚡</div>
+            <div class="pack-art">✨</div>
             <div class="pack-title">SHADOW CORE</div>
-            <div class="pack-sub">5 CARDS PER PACK</div>
+            <div class="pack-sub">5 COLLECTIBLE CARDS</div>
           </div>
         </div>
       </div>
@@ -76,9 +78,7 @@
       <span class="hint">Klicke auf die Karte für die nächste</span>
     </div>
 
-    <div id="reveal-stage" class="reveal-stage">
-      <!-- Aktive Karte wird per JS gerendert -->
-    </div>
+    <div id="reveal-stage" class="reveal-stage"></div>
 
     <button id="btn-skip-reveal" class="btn btn-secondary">Alle aufdecken</button>
   </section>
@@ -99,10 +99,13 @@
     <div class="binder-topbar">
       <h2>SAMMELALBUM (<span id="binder-progress-text">0 / 16</span>)</h2>
       <div class="binder-controls">
-        <button id="btn-prev-page" class="btn btn-secondary">◀ Zurück</button>
+        <button id="btn-sell-dupes" class="btn btn-accent" title="Alle doppelten Karten gegen Coins eintauschen">
+          ♻️ Duplikate verkaufen (<span id="dupe-total-count">0</span>)
+        </button>
+        <button id="btn-prev-page" class="btn btn-secondary">◀</button>
         <span id="binder-page-label">Seite 1 / 2</span>
-        <button id="btn-next-page" class="btn btn-secondary">Weiter ▶</button>
-        <button id="btn-close-binder" class="btn btn-danger">✕ Schließen</button>
+        <button id="btn-next-page" class="btn btn-secondary">▶</button>
+        <button id="btn-close-binder" class="btn btn-danger">✕</button>
       </div>
     </div>
 
@@ -111,6 +114,15 @@
     </div>
   </section>
 
+  <!-- KARTEN-DETAIL-VORSCHAU (BEIM KLICK IM BINDER) -->
+  <section id="inspect-overlay" class="overlay hidden">
+    <div id="inspect-stage" class="inspect-stage"></div>
+    <p class="hint" style="margin-top: 14px;">Bewege die Maus über die Karte für Holo-Glanz</p>
+    <button id="btn-close-inspect" class="btn btn-primary" style="margin-top: 14px;">Schließen</button>
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./cards.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
